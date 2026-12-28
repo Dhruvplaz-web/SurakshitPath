@@ -465,10 +465,10 @@ export const ReportHazardModal: React.FC<Props> = ({
               <Check size={32} />
             </div>
             <h3 style={{ fontSize: '16px', color: 'var(--safe-emerald)', fontWeight: 700, margin: '0 0 6px' }}>
-              Hazard Verified & Spatially Snapped
+              Hazard Report Saved Locally
             </h3>
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', maxWidth: '340px', margin: '0 auto 10px', lineHeight: 1.4 }}>
-              Logged into SurakshitPath edge penalization model. Ward maintenance ticket forwarded to PMC Electrical Dept.
+              Recorded in this browser session for route hazard scoring. No ticket was sent to PMC or any external department.
             </p>
             {aiAssessment && (
               <div

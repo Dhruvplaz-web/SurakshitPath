@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
-import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2 } from 'lucide-react';
+import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, AlertTriangle } from 'lucide-react';
+
+const isPlaceholderPhone = (rawPhone?: string | null): boolean => {
+  if (!rawPhone) return true;
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 10) return true;
+  const last10 = digits.slice(-10);
+  return last10 === '9800000000' || /^0+$/.test(last10);
+};
 
 interface Props {
   currentCoordinates: [number, number];
@@ -19,8 +28,14 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   onOpenSheltersModal,
   currentLanguage = 'en'
 }) => {
+  const { user } = useAuth();
   const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
-  const [divertSuccess, setDivertSuccess] = useState(false);
+  const [divertNotice, setDivertNotice] = useState<string | null>(null);
+
+  const primaryGuardian = user?.trustedGuardians?.[0] || null;
+  const hasValidGuardian = primaryGuardian ? !isPlaceholderPhone(primaryGuardian.phone) : false;
+  const guardianPhone10 = primaryGuardian && hasValidGuardian ? primaryGuardian.phone.replace(/\D/g, '').slice(-10) : null;
+  const guardianName = primaryGuardian ? primaryGuardian.name.replace(/\s*\(.*?\)\s*/g, '').trim() || primaryGuardian.name : null;
 
   // If activeRoute is available, find closest haven along active route corridor; else find Euclidean closest
   const getTargetHaven = (): { haven: SafeHaven; distanceMeters: number; isOnCorridor: boolean } => {
@@ -250,22 +265,23 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* IDEA 4: 1-Tap Emergency Shelter Divert Confirmation Toast */}
-      {divertSuccess && (
+      {/* 1-Tap Emergency Shelter Divert Notice (honest draft-opened message) */}
+      {divertNotice && (
         <div style={{
-          padding: '6px 10px',
+          padding: '7px 10px',
           borderRadius: '6px',
-          backgroundColor: 'rgba(16, 185, 129, 0.2)',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
-          color: '#6ee7b7',
+          backgroundColor: 'rgba(245, 158, 11, 0.16)',
+          border: '1px solid rgba(245, 158, 11, 0.4)',
+          color: '#fde68a',
           fontSize: '11px',
-          fontWeight: 700,
+          fontWeight: 600,
           display: 'flex',
-          alignItems: 'center',
-          gap: '6px'
+          alignItems: 'flex-start',
+          gap: '6px',
+          lineHeight: 1.4
         }}>
-          <CheckCircle2 size={14} color="var(--safe-emerald)" />
-          <span>⚡ Diverted to {closestHaven.name} & WhatsApp Alert sent to Guardian (+91 96651 84535)!</span>
+          <AlertTriangle size={14} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>{divertNotice}</span>
         </div>
       )}
 
@@ -296,22 +312,27 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           </button>
         )}
 
-        {/* IDEA 4: 1-Tap Emergency Shelter Divert Button */}
+        {/* 1-Tap Emergency Shelter Divert Button */}
         <button
           type="button"
           onClick={() => {
             onLockSafeHaven(closestHaven);
-            setDivertSuccess(true);
-            const msg = `🚨 *SURAKSHITPATH EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 Live Location: https://maps.google.com/?q=${currentCoordinates[0]},${currentCoordinates[1]}\n\nEmergency Helpline: 112 (National Emergency Support)`;
-            window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+            const msg = `SURAKSHITPATH EMERGENCY SHELTER DIVERT\nI am heading to a nearby shelter:\n\n${closestHaven.name}\n${closestHaven.address}\nDistance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\nLocation: https://maps.google.com/?q=${currentCoordinates[0]},${currentCoordinates[1]}\n\nEmergency Helpline: 112`;
+            const waRecipient = guardianPhone10 ? `91${guardianPhone10}` : '';
+            window.open(`https://wa.me/${waRecipient}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+            setDivertNotice(
+              hasValidGuardian && guardianName
+                ? `Rerouted to ${closestHaven.name}. WhatsApp draft opened for ${guardianName} — nothing sent yet; press Send in WhatsApp.`
+                : `Rerouted to ${closestHaven.name}. No guardian phone saved — blank WhatsApp draft opened; choose a contact and press Send.`
+            );
             try {
               if ('speechSynthesis' in window) {
-                const u = new SpeechSynthesisUtterance(`Emergency haven divert engaged. Rerouting to ${closestHaven.name}.`);
+                const u = new SpeechSynthesisUtterance(`Rerouting to ${closestHaven.name}. Press send in WhatsApp to notify your guardian.`);
                 u.lang = 'en-IN';
                 window.speechSynthesis.speak(u);
               }
             } catch (_) {}
-            setTimeout(() => setDivertSuccess(false), 5000);
+            setTimeout(() => setDivertNotice(null), 8000);
           }}
           className="gmaps-start-btn"
           style={{
@@ -329,10 +350,14 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
             cursor: 'pointer',
             boxShadow: '0 2px 8px rgba(220, 38, 38, 0.4)'
           }}
-          title={`1-Tap Emergency Divert to ${closestHaven.name} & WhatsApp Alert to +91 96651 84535`}
+          title={
+            hasValidGuardian && guardianName
+              ? `Divert to ${closestHaven.name} and open WhatsApp draft for ${guardianName} (press Send yourself)`
+              : `Divert to ${closestHaven.name} and open a WhatsApp draft (no guardian phone saved yet)`
+          }
         >
           <Navigation size={12} />
-          <span>{currentLanguage === 'mr' ? '⚡ आपत्कालीन निवारा व व्हॉट्सॲप' : currentLanguage === 'hi' ? '⚡ आपातकालीन आश्रय व WhatsApp' : '⚡ 1-Tap Divert & Alert'}</span>
+          <span>{currentLanguage === 'mr' ? '⚡ निवारा व व्हॉट्सॲप मसुदा' : currentLanguage === 'hi' ? '⚡ आश्रय व WhatsApp ड्राफ़्ट' : '⚡ Divert & Draft'}</span>
         </button>
       </div>
     </div>

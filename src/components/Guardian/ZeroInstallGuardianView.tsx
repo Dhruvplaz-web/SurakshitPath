@@ -34,6 +34,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
     duressActive: boolean;
     reason: string;
     timestamp: number;
+    commuterPhone: string | null;
   } | null>(null);
   const [activeRideShield, setActiveRideShield] = useState<{
     commuterName: string;
@@ -41,6 +42,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
     vehicleType: string;
     destination: string;
     timestamp: number;
+    commuterPhone?: string | null;
   } | null>(null);
   const [callInitiated, setCallInitiated] = useState(false);
   const [policeInitiated, setPoliceInitiated] = useState(false);
@@ -54,10 +56,12 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
     channel.onmessage = (event) => {
       const data = event.data;
       if (data && data.type === 'EMERGENCY_SOS_PACKET') {
+        const packet = data.payload || data;
         setLiveStreamAlert({
-          duressActive: !!data.isSilentDuress,
-          reason: data.reason || 'Duress PIN entry detected',
-          timestamp: data.timestamp || Date.now()
+          duressActive: !!packet.isSilentDuress,
+          reason: packet.reason || 'Local SOS packet received',
+          timestamp: packet.timestamp || Date.now(),
+          commuterPhone: typeof packet.commuterPhone === 'string' ? packet.commuterPhone : null
         });
       } else if (data && data.type === 'RIDE_SHIELD_ACTIVATED' && data.payload) {
         setActiveRideShield(data.payload);
@@ -78,9 +82,18 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
   const currentSegmentName = activeRoute.segments[telemetry.activeSegmentIndex]?.name || 'Urban Transit Corridor';
   const speedDisplay = telemetry.speedKmh > 0 ? `${telemetry.speedKmh.toFixed(1)} km/h` : 'Stationary (0 km/h)';
 
+  const rawCommuterPhone = liveStreamAlert?.commuterPhone || activeRideShield?.commuterPhone || null;
+  const commuterDigits = rawCommuterPhone ? rawCommuterPhone.replace(/\D/g, '') : '';
+  const hasValidCommuterPhone =
+    commuterDigits.length >= 10 &&
+    commuterDigits.slice(-10) !== '9800000000' &&
+    !/^0+$/.test(commuterDigits.slice(-10));
+  const commuterTelUrl = hasValidCommuterPhone ? `tel:+91${commuterDigits.slice(-10)}` : null;
+
   const handleCallCommuter = () => {
+    if (!commuterTelUrl) return;
     setCallInitiated(true);
-    window.open('tel:+919881234567', '_self');
+    window.open(commuterTelUrl, '_self');
   };
 
   const handleTriggerPolice112 = () => {
@@ -195,10 +208,10 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
               <ShieldAlert size={26} color="var(--danger-crimson)" />
               <div>
                 <div style={{ fontSize: '14px', fontWeight: 900, color: 'var(--danger-crimson)' }}>
-                  EMERGENCY SOS BROADCAST ACTIVE
+                  LOCAL TAB ALERT RECEIVED
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
-                  Reason: {liveStreamAlert.reason} · Silent Duress packet received with live telemetry.
+                  Reason: {liveStreamAlert.reason} · Received from another tab in this browser only — no SMS or police alert was sent automatically.
                 </div>
               </div>
             </div>
@@ -207,7 +220,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
               className="btn-civic btn-danger-crimson"
               style={{ padding: '8px 14px', fontSize: '12px', fontWeight: 800 }}
             >
-              Dispatch Police 112
+              Call 112
             </button>
           </div>
         )}
@@ -462,6 +475,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
         }}>
           <button
             onClick={handleCallCommuter}
+            disabled={!hasValidCommuterPhone}
             className="btn-civic btn-primary-amber"
             style={{
               padding: '14px 18px',
@@ -470,11 +484,20 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '8px'
+              gap: '8px',
+              opacity: hasValidCommuterPhone ? 1 : 0.55,
+              cursor: hasValidCommuterPhone ? 'pointer' : 'not-allowed'
             }}
+            title={hasValidCommuterPhone ? 'Call commuter phone number from alert data' : 'No commuter phone number available in alert data'}
           >
             <Phone size={16} />
-            <span>{callInitiated ? 'Calling Commuter...' : '1-Tap Call Commuter'}</span>
+            <span>
+              {!hasValidCommuterPhone
+                ? 'No number available'
+                : callInitiated
+                ? 'Calling Commuter...'
+                : '1-Tap Call Commuter'}
+            </span>
           </button>
 
           <button
@@ -491,12 +514,12 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
             }}
           >
             <PhoneCall size={16} />
-            <span>{policeInitiated ? 'Triggering Police 112...' : 'Trigger Local Police 112'}</span>
+            <span>{policeInitiated ? 'Opening dialer (112)...' : 'Call Police (112)'}</span>
           </button>
         </div>
 
         <div style={{ textAlign: 'center', fontSize: '11px', color: 'var(--text-muted)' }}>
-          SurakshitPath Zero-Install Guardian Oversight · Encrypted WebRTC / Broadcast Channel Sync · UN SDG 5 & 11
+          SurakshitPath Guardian View · Same-browser tab sync only (BroadcastChannel) · No automatic SMS or police alerts · UN SDG 5 & 11
         </div>
       </div>
     </div>

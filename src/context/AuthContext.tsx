@@ -5,12 +5,15 @@
  * and trusted guardian configuration across the entire app.
  */
 
-import React, { createContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { ConfirmationResult } from 'firebase/auth';
 import {
   CommuterUser,
   TrustedGuardian,
   signInWithGoogle,
-  verifyPhoneWithMockOtp,
+  sendPhoneOtp,
+  verifyPhoneOtp,
+  clearPhoneRecaptcha,
   signInAsGuest,
   signOutCommuter,
   onCommuterAuthChange,
@@ -29,7 +32,9 @@ export interface AuthContextType {
   openGuardianModal: () => void;
   closeGuardianModal: () => void;
   signInGoogle: () => Promise<void>;
-  signInPhone: (phone: string, otp: string) => Promise<void>;
+  sendOtpCode: (phone: string, recaptchaContainer: HTMLElement | string) => Promise<void>;
+  verifyOtpCode: (otp: string) => Promise<void>;
+  resetPhoneAuth: () => void;
   signInGuest: () => Promise<void>;
   signInRole: (role: UserRole, customEmail?: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -46,17 +51,29 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isGuardianModalOpen, setIsGuardianModalOpen] = useState(false);
+  const confirmationResultRef = useRef<ConfirmationResult | null>(null);
 
   useEffect(() => {
     const unsubscribe = onCommuterAuthChange((commuterUser) => {
       setUser(commuterUser);
       setIsLoading(false);
     });
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      clearPhoneRecaptcha();
+    };
   }, []);
 
+  const resetPhoneAuth = () => {
+    confirmationResultRef.current = null;
+    clearPhoneRecaptcha();
+  };
+
   const openAuthModal = () => setIsAuthModalOpen(true);
-  const closeAuthModal = () => setIsAuthModalOpen(false);
+  const closeAuthModal = () => {
+    resetPhoneAuth();
+    setIsAuthModalOpen(false);
+  };
 
   const openGuardianModal = () => setIsGuardianModalOpen(true);
   const closeGuardianModal = () => setIsGuardianModalOpen(false);
@@ -72,10 +89,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const signInPhone = async (phone: string, otp: string) => {
+  const sendOtpCode = async (phone: string, recaptchaContainer: HTMLElement | string) => {
+    const confirmation = await sendPhoneOtp(phone, recaptchaContainer);
+    confirmationResultRef.current = confirmation;
+  };
+
+  const verifyOtpCode = async (otp: string) => {
+    if (!confirmationResultRef.current) {
+      throw new Error('Please request an OTP first.');
+    }
     setIsLoading(true);
     try {
-      const loggedUser = await verifyPhoneWithMockOtp(phone, otp);
+      const loggedUser = await verifyPhoneOtp(confirmationResultRef.current, otp);
+      confirmationResultRef.current = null;
+      clearPhoneRecaptcha();
       setUser(loggedUser);
       setIsAuthModalOpen(false);
     } finally {
@@ -146,7 +173,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         openGuardianModal,
         closeGuardianModal,
         signInGoogle,
-        signInPhone,
+        sendOtpCode,
+        verifyOtpCode,
+        resetPhoneAuth,
         signInGuest,
         signInRole,
         signOut,

@@ -185,10 +185,10 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 <CheckCircle2 size={22} color="var(--safe-emerald)" />
                 <div>
                   <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '13px' }}>
-                    Civic Ticket Dispatched Successfully
+                    Message Recorded Locally
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Thank you. Your message has been logged with reference ID <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>TKT-{Date.now().toString().slice(-6)}</span>.
+                    Saved in this browser session only (reference <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>TKT-{Date.now().toString().slice(-6)}</span>). No email or ticket was sent to any external server.
                   </div>
                 </div>
               </div>
@@ -294,7 +294,7 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
                     alignSelf: 'flex-start'
                   }}
                 >
-                  <Send size={13} /> Submit Escalation
+                  <Send size={13} /> Save Message Locally
                 </button>
               </form>
             )}

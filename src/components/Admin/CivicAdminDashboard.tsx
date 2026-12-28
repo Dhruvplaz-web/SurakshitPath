@@ -147,7 +147,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
             priorityScore: spot.priorityScore,
             lightingFactor: spot.lightingFactor,
             suggestedAction: spot.suggestedAction,
-            workOrderStatus: dispatchedWorkOrders.includes(spot.edgeId) ? 'DISPATCHED' : 'PENDING_APPROVAL'
+            workOrderStatus: dispatchedWorkOrders.includes(spot.edgeId) ? 'MARKED_FOR_REVIEW' : 'PENDING_APPROVAL'
           },
           geometry: {
             type: 'LineString',
@@ -221,7 +221,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
       `"${spot.lengthMeters}m"`,
       `"Priority: ${spot.priorityScore}/100"`,
       `"${spot.suggestedAction}"`,
-      dispatchedWorkOrders.includes(spot.edgeId) ? '"DISPATCHED"' : '"PENDING"'
+      dispatchedWorkOrders.includes(spot.edgeId) ? '"MARKED_FOR_REVIEW"' : '"PENDING"'
     ]);
 
     const roadRows = roadProjects.map(proj => [
@@ -760,11 +760,11 @@ export const CivicAdminDashboard: React.FC<Props> = ({
                   >
                     {isWorkOrderIssued ? (
                       <>
-                        <CheckCircle2 size={10} /> Tender #TND-{spot.edgeId.slice(-4)} Dispatched
+                        <CheckCircle2 size={10} /> Marked Locally (#TND-{spot.edgeId.slice(-4)})
                       </>
                     ) : (
                       <>
-                        <Wrench size={10} /> Issue Streetlight Tender
+                        <Wrench size={10} /> Mark for Streetlight Review
                       </>
                     )}
                   </button>
@@ -1060,7 +1060,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
                           whiteSpace: 'nowrap'
                         }}
                       >
-                        {isResolved ? 'RESOLVED' : isInvestigating ? 'DISPATCHED (WIP)' : 'PENDING TRIAGE'}
+                        {isResolved ? 'MARKED RESOLVED' : isInvestigating ? 'MARKED IN REVIEW' : 'PENDING TRIAGE'}
                       </span>
                     </div>
 
@@ -1143,9 +1143,9 @@ export const CivicAdminDashboard: React.FC<Props> = ({
                           onClick={() => handleDispatchReport(rep)}
                           className="btn-civic btn-primary-amber"
                           style={{ padding: '4px 8px', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                          title="Generate municipal work order and dispatch repair crew"
+                          title="Mark report as in review locally (no work order is sent)"
                         >
-                          <Wrench size={11} /> Dispatch Work Order
+                          <Wrench size={11} /> Mark In Review
                         </button>
                       )}
 

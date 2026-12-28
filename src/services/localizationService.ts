@@ -137,7 +137,7 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     transitProfile: 'Public Transit',
     shareWhatsApp: 'Share Live Trail on WhatsApp',
     duressSecurityCheck: 'Dual-PIN Security Check-In',
-    duressKeypadPrompt: 'Enter 4-digit PIN (Master: 4729 | Duress: 9999)',
+    duressKeypadPrompt: 'Enter your 4-digit PIN',
     exportWorkOrders: 'Export SCADA Work Orders (GeoJSON/CSV)',
     zeroInstallTracking: 'Zero-Install Guardian Live Tracking',
     
@@ -231,7 +231,7 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     transitProfile: 'सार्वजनिक वाहतूक (PMPML)',
     shareWhatsApp: 'व्हॉट्सअ‍ॅपवर थेट मार्ग शेअर करा',
     duressSecurityCheck: 'ड्युअल-पिन सुरक्षा पडताळणी',
-    duressKeypadPrompt: '४-अंकी पिन प्रविष्ट करा (मास्टर: ४७२९ | ड्युरेस: ९९९९)',
+    duressKeypadPrompt: 'तुमचा ४-अंकी पिन प्रविष्ट करा',
     exportWorkOrders: 'दुरुस्ती आदेश निर्यात (GeoJSON/CSV)',
     zeroInstallTracking: 'झिरो-इन्स्टॉल थेट पालक ट्रॅकिंग',
     
@@ -325,7 +325,7 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     transitProfile: 'सार्वजनिक परिवहन (PMPML)',
     shareWhatsApp: 'व्हाट्सएप पर लाइव रूट साझा करें',
     duressSecurityCheck: 'दोहरा-पिन सुरक्षा सत्यापन',
-    duressKeypadPrompt: '4-अंकीय पिन दर्ज करें (मास्टर: 4729 | ड्यूरेस: 9999)',
+    duressKeypadPrompt: 'अपना 4-अंकीय पिन दर्ज करें',
     exportWorkOrders: 'कार्य आदेश निर्यात (GeoJSON/CSV)',
     zeroInstallTracking: 'ज़ीरो-इंस्टॉल लाइव अभिभावक ट्रैकिंग',
     

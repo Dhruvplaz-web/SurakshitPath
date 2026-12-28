@@ -22,7 +22,6 @@ import {
   PhoneCall,
   MessageSquare,
   Send,
-  CheckCircle2,
   BellRing,
   AlertCircle
 } from 'lucide-react';
@@ -44,7 +43,7 @@ export const TrustedGuardianModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [notifyOnStart, setNotifyOnStart] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
-  const [testSentId, setTestSentId] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // Close on Escape key
@@ -89,11 +88,20 @@ export const TrustedGuardianModal: React.FC = () => {
     setIsAdding(false);
   };
 
-  const handleSendTestPing = (guardianId: string, _guardianName: string, _guardianPhone: string) => {
-    setTestSentId(guardianId);
+  const buildSmsUrl = (rawPhone: string, body: string): string => {
+    const digits = rawPhone.replace(/\D/g, '').slice(-10);
+    const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const sep = isIos ? '&' : '?';
+    return `sms:+91${digits}${sep}body=${encodeURIComponent(body)}`;
+  };
+
+  const handleOpenTestSms = (guardianName: string, guardianPhone: string) => {
+    const body = `SurakshitPath test check-in from ${user?.displayName || 'Citizen Commuter'}. Please ignore — verifying guardian contact.`;
+    window.location.href = buildSmsUrl(guardianPhone, body);
+    setDraftNotice(`SMS draft opened for ${guardianName} — nothing was sent automatically. Press Send in your SMS app.`);
     setTimeout(() => {
-      setTestSentId(null);
-    }, 4000);
+      setDraftNotice(null);
+    }, 6000);
   };
 
   return (
@@ -171,7 +179,7 @@ export const TrustedGuardianModal: React.FC = () => {
               </h2>
             </div>
             <p style={{ fontSize: '12px', color: 'var(--text-muted, #94a3b8)', margin: 0, lineHeight: 1.4 }}>
-              Configured contacts who receive your live GPS track, telematics alerts, and instant SOS pings.
+              Contacts saved locally for quick calling and prefilled SMS/WhatsApp drafts. Alerts are never sent automatically.
             </p>
           </div>
 
@@ -241,26 +249,24 @@ export const TrustedGuardianModal: React.FC = () => {
             </div>
           )}
 
-          {/* Test Dispatch Toast Feedback */}
-          {testSentId && (
+          {/* Honest Draft Opened Toast Feedback */}
+          {draftNotice && (
             <div
               style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid var(--safe-emerald, #10b981)',
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.45)',
                 borderRadius: '8px',
                 padding: '10px 14px',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
                 fontSize: '12px',
-                color: 'var(--safe-emerald, #10b981)',
+                color: '#fde68a',
                 animation: 'fadeIn 0.2s ease-out'
               }}
             >
-              <CheckCircle2 size={16} />
-              <span>
-                <strong>Test Ping Dispatched:</strong> Simulated SMS sent with active GPS link to verified guardian.
-              </span>
+              <AlertCircle size={16} color="#f59e0b" />
+              <span>{draftNotice}</span>
             </div>
           )}
 
@@ -411,8 +417,8 @@ export const TrustedGuardianModal: React.FC = () => {
                           <Phone size={10} style={{ flexShrink: 0 }} />
                           <span className="mono-num">{g.phone}</span>
                           {g.notifyOnTripStart && (
-                            <span style={{ color: 'var(--safe-emerald, #10b981)', fontSize: '9px', display: 'inline-flex', alignItems: 'center', gap: '2px', backgroundColor: 'rgba(16, 185, 129, 0.1)', padding: '1px 4px', borderRadius: '3px' }}>
-                              <BellRing size={9} /> Auto
+                            <span style={{ color: 'var(--haven-blue, #60a5fa)', fontSize: '9px', display: 'inline-flex', alignItems: 'center', gap: '2px', backgroundColor: 'rgba(59, 130, 246, 0.1)', padding: '1px 4px', borderRadius: '3px' }}>
+                              <BellRing size={9} /> Quick
                             </span>
                           )}
                         </div>
@@ -446,6 +452,9 @@ export const TrustedGuardianModal: React.FC = () => {
                         href={waUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() =>
+                          setDraftNotice(`WhatsApp draft opened for ${cleanName} — nothing was sent automatically. Press Send in WhatsApp.`)
+                        }
                         style={{
                           padding: '5px 8px',
                           backgroundColor: 'rgba(37, 211, 102, 0.14)',
@@ -459,7 +468,7 @@ export const TrustedGuardianModal: React.FC = () => {
                           alignItems: 'center',
                           gap: '3px'
                         }}
-                        title={`WhatsApp chat & voice call to ${cleanName}`}
+                        title={`Open prefilled WhatsApp draft for ${cleanName} (press Send in WhatsApp)`}
                       >
                         <MessageSquare size={11} />
                         <span>Chat</span>
@@ -467,7 +476,7 @@ export const TrustedGuardianModal: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => handleSendTestPing(g.id, g.name, g.phone)}
+                        onClick={() => handleOpenTestSms(cleanName, g.phone)}
                         style={{
                           padding: '5px 8px',
                           backgroundColor: 'rgba(255, 255, 255, 0.05)',
@@ -481,10 +490,10 @@ export const TrustedGuardianModal: React.FC = () => {
                           alignItems: 'center',
                           gap: '3px'
                         }}
-                        title="Simulate SMS Alert Ping"
+                        title={`Open prefilled SMS test draft for ${cleanName} (press Send in SMS app)`}
                       >
                         <Send size={10} />
-                        <span>Ping</span>
+                        <span>SMS</span>
                       </button>
 
                       <button
@@ -628,7 +637,7 @@ export const TrustedGuardianModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Auto Alert Checkbox */}
+              {/* Quick-message preference checkbox */}
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-secondary)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -636,7 +645,7 @@ export const TrustedGuardianModal: React.FC = () => {
                   onChange={(e) => setNotifyOnStart(e.target.checked)}
                   style={{ accentColor: 'var(--safe-emerald, #10b981)' }}
                 />
-                <span>Auto-notify when I start a night travel route</span>
+                <span>Prioritize for quick-message drafts (sent manually)</span>
               </label>
 
               {/* Form Buttons */}
