@@ -5,16 +5,21 @@
  * Shows trusted contact, clear explanation, and provides [Cancel] and [Share Location].
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   MapPin,
   ShieldCheck,
   X,
   AlertCircle,
   Loader2,
-  CheckCircle
+  CheckCircle,
+  UserPlus
 } from 'lucide-react';
-import { locationShareService, LocationShareSession } from '../../services/locationShareService';
+import {
+  locationShareService,
+  LocationShareSession,
+  isValidGuardianPhone
+} from '../../services/locationShareService';
 import { useAuth } from '../../context/AuthContext';
 
 interface Props {
@@ -28,23 +33,43 @@ export const LocationShareModal: React.FC<Props> = ({
   onClose,
   onSharingStarted
 }) => {
-  const { user } = useAuth();
-  const guardians = user?.trustedGuardians || [];
+  const { user, openGuardianModal } = useAuth();
+  const validGuardians = useMemo(
+    () => (user?.trustedGuardians || []).filter((g) => isValidGuardianPhone(g.phone)),
+    [user?.trustedGuardians]
+  );
+  const hasValidGuardian = validGuardians.length > 0;
 
-  const defaultContactName = guardians.length > 0 ? guardians[0].name : 'Mom';
-  const defaultContactPhone = guardians.length > 0 ? guardians[0].phone : '+91 98220 12345';
-
-  const [selectedContact, setSelectedContact] = useState<{ name: string; phone: string }>({
-    name: defaultContactName,
-    phone: defaultContactPhone
-  });
+  const [selectedContact, setSelectedContact] = useState<{ name: string; phone: string } | null>(
+    validGuardians.length > 0
+      ? { name: validGuardians[0].name, phone: validGuardians[0].phone }
+      : null
+  );
 
   const [isStarting, setIsStarting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setErrorMessage(null);
+    if (validGuardians.length === 0) {
+      setSelectedContact(null);
+    } else if (
+      !selectedContact ||
+      !validGuardians.some((g) => g.name === selectedContact.name && g.phone === selectedContact.phone)
+    ) {
+      setSelectedContact({ name: validGuardians[0].name, phone: validGuardians[0].phone });
+    }
+  }, [isOpen, validGuardians]);
+
   if (!isOpen) return null;
 
   const handleConfirmShare = async () => {
+    if (!selectedContact || !isValidGuardianPhone(selectedContact.phone)) {
+      setErrorMessage('Please add a trusted guardian with a valid phone number before sharing.');
+      return;
+    }
+
     setIsStarting(true);
     setErrorMessage(null);
 
@@ -146,73 +171,95 @@ export const LocationShareModal: React.FC<Props> = ({
           lineHeight: '1.5'
         }}>
           <p style={{ marginBottom: '8px' }}>
-            Your real-time GPS location will be securely shared with your selected trusted contact for the duration of this trip.
+            Starts a live GPS session in this app and creates a shareable link. Nothing is sent to your contact automatically — you must copy or send the link yourself.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--safe-emerald)', fontWeight: 600, fontSize: '11px' }}>
             <ShieldCheck size={14} />
-            <span>Opt-in only · You can tap "Stop Sharing" at any second</span>
+            <span>Opt-in only · You can tap "Stop" at any second</span>
           </div>
         </div>
 
         {/* Select Trusted Contact */}
         <div style={{ marginBottom: '20px' }}>
           <label style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>
-            Share With Trusted Contact:
+            Select Trusted Contact:
           </label>
 
-          {guardians.length > 0 ? (
+          {hasValidGuardian ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {guardians.map((g) => (
-                <div
-                  key={g.id}
-                  onClick={() => setSelectedContact({ name: g.name, phone: g.phone })}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    backgroundColor: selectedContact.name === g.name ? 'rgba(59, 130, 246, 0.15)' : 'var(--surface-elevated)',
-                    border: `1.5px solid ${selectedContact.name === g.name ? 'var(--haven-blue)' : 'var(--border-subtle)'}`,
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {g.name} ({g.relationship})
+              {validGuardians.map((g) => {
+                const isSelected = selectedContact?.name === g.name && selectedContact?.phone === g.phone;
+                return (
+                  <div
+                    key={g.id}
+                    onClick={() => setSelectedContact({ name: g.name, phone: g.phone })}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '10px 14px',
+                      borderRadius: '12px',
+                      backgroundColor: isSelected ? 'rgba(59, 130, 246, 0.15)' : 'var(--surface-elevated)',
+                      border: `1.5px solid ${isSelected ? 'var(--haven-blue)' : 'var(--border-subtle)'}`,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {g.name} ({g.relationship})
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        {g.phone}
+                      </div>
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {g.phone}
-                    </div>
+                    {isSelected && (
+                      <CheckCircle size={18} color="var(--haven-blue)" />
+                    )}
                   </div>
-                  {selectedContact.name === g.name && (
-                    <CheckCircle size={18} color="var(--haven-blue)" />
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '10px 14px',
+                flexDirection: 'column',
+                gap: '10px',
+                padding: '14px',
                 borderRadius: '12px',
-                backgroundColor: 'rgba(59, 130, 246, 0.15)',
-                border: '1.5px solid var(--haven-blue)'
+                backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                border: '1.5px solid rgba(245, 158, 11, 0.45)'
               }}
             >
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Mom (Trusted Contact)
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  +91 98220 12345
-                </div>
+              <div style={{ fontSize: '12px', color: '#fde68a', lineHeight: 1.45 }}>
+                <strong>No saved guardian with a real phone number.</strong> Add a trusted guardian before starting location sharing (placeholder numbers are ignored).
               </div>
-              <CheckCircle size={18} color="var(--haven-blue)" />
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openGuardianModal();
+                }}
+                className="btn-civic"
+                style={{
+                  alignSelf: 'flex-start',
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--accent-amber, #f59e0b)',
+                  border: 'none',
+                  color: '#000',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                <UserPlus size={14} />
+                <span>Add Trusted Guardian</span>
+              </button>
             </div>
           )}
         </div>
@@ -260,23 +307,23 @@ export const LocationShareModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleConfirmShare}
-            disabled={isStarting}
+            disabled={isStarting || !hasValidGuardian || !selectedContact}
             className="btn-civic"
             style={{
               flex: 2,
               padding: '12px',
               borderRadius: '12px',
-              backgroundColor: '#059669',
+              backgroundColor: hasValidGuardian && selectedContact ? '#059669' : 'rgba(255, 255, 255, 0.08)',
               border: 'none',
-              color: '#ffffff',
+              color: hasValidGuardian && selectedContact ? '#ffffff' : 'var(--text-muted)',
               fontSize: '13px',
               fontWeight: 800,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: '0 4px 16px rgba(5, 150, 105, 0.4)',
-              cursor: isStarting ? 'not-allowed' : 'pointer'
+              boxShadow: hasValidGuardian && selectedContact ? '0 4px 16px rgba(5, 150, 105, 0.4)' : 'none',
+              cursor: isStarting || !hasValidGuardian || !selectedContact ? 'not-allowed' : 'pointer'
             }}
           >
             {isStarting ? (
@@ -287,7 +334,7 @@ export const LocationShareModal: React.FC<Props> = ({
             ) : (
               <>
                 <MapPin size={16} />
-                <span>Share Location</span>
+                <span>{hasValidGuardian ? 'Start Location Session' : 'Add Guardian First'}</span>
               </>
             )}
           </button>

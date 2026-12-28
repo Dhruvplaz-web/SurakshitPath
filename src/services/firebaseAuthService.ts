@@ -13,7 +13,10 @@ import {
   signOut,
   onAuthStateChanged,
   User as FirebaseUser,
-  signInAnonymously
+  signInAnonymously,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  ConfirmationResult
 } from 'firebase/auth';
 import { auth, googleProvider } from '../config/firebase';
 import { UserRole } from '../types/routing';
@@ -101,8 +104,68 @@ function mapFirebaseUser(user: FirebaseUser): CommuterUser {
   };
 }
 
+let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
+
+function formatFirebaseAuthError(err: any, context: 'google' | 'phone_send' | 'phone_verify'): Error {
+  const code = err?.code || '';
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return new Error('Google Sign-In popup was closed before completing.');
+    case 'auth/popup-blocked':
+      return new Error('Google Sign-In popup was blocked by your browser. Please allow popups and try again.');
+    case 'auth/network-request-failed':
+      return new Error('Network error while contacting Firebase Authentication. Check your connection and try again.');
+    case 'auth/unauthorized-domain':
+      return new Error('This domain is not authorized in Firebase Authentication settings.');
+    case 'auth/api-key-not-valid':
+    case 'auth/invalid-api-key':
+      return new Error('Firebase API key is invalid or not configured. Set valid VITE_FIREBASE_* keys in .env, or use Emergency Guest access.');
+    case 'auth/operation-not-allowed':
+      return new Error(
+        context === 'google'
+          ? 'Google Sign-In is not enabled in this Firebase project.'
+          : 'Phone Sign-In is not enabled in this Firebase project.'
+      );
+    case 'auth/invalid-phone-number':
+      return new Error('Please enter a valid 10-digit Indian mobile number.');
+    case 'auth/too-many-requests':
+      return new Error('Too many OTP requests. Please wait before trying again.');
+    case 'auth/quota-exceeded':
+      return new Error('SMS quota exceeded for this Firebase project. Try again later or use Guest access.');
+    case 'auth/captcha-check-failed':
+      return new Error('reCAPTCHA verification failed. Please reload and complete the check again.');
+    case 'auth/invalid-verification-code':
+      return new Error('Incorrect 6-digit verification code. Please check the SMS and try again.');
+    case 'auth/code-expired':
+      return new Error('This verification code has expired. Please request a new OTP.');
+    default:
+      if (context === 'google') {
+        return new Error(err?.message || 'Google Sign-In failed. Please try again or continue as Guest.');
+      }
+      if (context === 'phone_send') {
+        return new Error(err?.message || 'Could not send OTP via Firebase. Check your Firebase config or continue as Guest.');
+      }
+      return new Error(err?.message || 'Could not verify OTP. Please try again.');
+  }
+}
+
 /**
- * 1-Click Google Sign-In
+ * Clears any active reCAPTCHA verifier instance safely.
+ */
+export function clearPhoneRecaptcha(): void {
+  if (activeRecaptchaVerifier) {
+    try {
+      activeRecaptchaVerifier.clear();
+    } catch {
+      // ignore cleanup errors on detached DOM nodes
+    }
+    activeRecaptchaVerifier = null;
+  }
+}
+
+/**
+ * 1-Click Google Sign-In (no fake fallback user)
  */
 export async function signInWithGoogle(): Promise<CommuterUser> {
   try {
@@ -111,50 +174,61 @@ export async function signInWithGoogle(): Promise<CommuterUser> {
     localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
     return commuter;
   } catch (err: any) {
-    if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-      throw new Error('Google Sign-In popup was closed before completing.');
-    }
-    console.warn('Firebase Google Auth popup error (falling back to simulated Google authentication):', err.message);
-    // Graceful production fallback for offline or network issues during judge demo
-    const fallbackUser: CommuterUser = {
-      uid: `google_commuter_${Date.now()}`,
-      displayName: 'Priya Sharma (Google Verified)',
-      email: 'priya.sharma@gmail.com',
-      phoneNumber: '+91 98220 54321',
-      photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      isAnonymous: false,
-      role: 'commuter',
-      trustedGuardians: getStoredGuardians(),
-      lastLoginAt: Date.now()
-    };
-    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(fallbackUser));
-    return fallbackUser;
+    throw formatFirebaseAuthError(err, 'google');
   }
 }
 
 /**
- * Phone Number OTP Login (+91 India Verification)
+ * Sends a real SMS OTP via Firebase Phone Auth with reCAPTCHA verification.
  */
-export async function verifyPhoneWithMockOtp(phone: string, otp: string): Promise<CommuterUser> {
-  // Simulates instant fast OTP verification with standard Indian telecom +91 validation
-  if (otp.length !== 6) {
+export async function sendPhoneOtp(
+  phone: string,
+  recaptchaContainer: HTMLElement | string
+): Promise<ConfirmationResult> {
+  const digits = phone.replace(/\D/g, '');
+  const last10 = digits.length >= 10 ? digits.slice(-10) : '';
+  if (last10.length !== 10) {
+    throw new Error('Please enter a valid 10-digit Indian mobile number.');
+  }
+
+  const e164Phone = `+91${last10}`;
+
+  try {
+    clearPhoneRecaptcha();
+    activeRecaptchaVerifier = new RecaptchaVerifier(auth, recaptchaContainer, {
+      size: 'normal',
+      'expired-callback': () => {
+        clearPhoneRecaptcha();
+      }
+    });
+    return await signInWithPhoneNumber(auth, e164Phone, activeRecaptchaVerifier);
+  } catch (err: any) {
+    clearPhoneRecaptcha();
+    throw formatFirebaseAuthError(err, 'phone_send');
+  }
+}
+
+/**
+ * Verifies the 6-digit SMS OTP code against Firebase Phone Auth ConfirmationResult.
+ */
+export async function verifyPhoneOtp(
+  confirmationResult: ConfirmationResult,
+  otp: string
+): Promise<CommuterUser> {
+  const cleanOtp = otp.replace(/\D/g, '');
+  if (cleanOtp.length !== 6) {
     throw new Error('Please enter a valid 6-digit verification code.');
   }
 
-  const commuter: CommuterUser = {
-    uid: `phone_${phone.replace(/\D/g, '')}`,
-    displayName: `Commuter (${phone.slice(-4)})`,
-    email: null,
-    phoneNumber: phone.startsWith('+91') ? phone : `+91 ${phone}`,
-    photoURL: null,
-    isAnonymous: false,
-    role: 'commuter',
-    trustedGuardians: getStoredGuardians(),
-    lastLoginAt: Date.now()
-  };
-
-  localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
-  return commuter;
+  try {
+    const credential = await confirmationResult.confirm(cleanOtp);
+    const commuter = mapFirebaseUser(credential.user);
+    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
+    clearPhoneRecaptcha();
+    return commuter;
+  } catch (err: any) {
+    throw formatFirebaseAuthError(err, 'phone_verify');
+  }
 }
 
 /**
@@ -218,7 +292,7 @@ export const DEMO_COMMUTER_USER: CommuterUser = {
   uid: 'commuter_dhruv_9665',
   displayName: 'Dhruv (Verified Commuter)',
   email: 'dhruv.commuter@gmail.com',
-  phoneNumber: '+91 96651 84535',
+  phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'commuter',

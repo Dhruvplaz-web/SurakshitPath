@@ -22,6 +22,15 @@ export interface LocationShareSession {
   error: string | null;
 }
 
+export function isValidGuardianPhone(rawPhone?: string | null): boolean {
+  if (!rawPhone) return false;
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 10) return false;
+  const last10 = digits.slice(-10);
+  // Reject placeholder numbers (+91 98000 00000 or all zeros)
+  return last10 !== '9800000000' && !/^0+$/.test(last10);
+}
+
 type LocationListener = (session: LocationShareSession) => void;
 
 class LocationShareService {
@@ -31,8 +40,8 @@ class LocationShareService {
   private session: LocationShareSession = {
     sessionId: '',
     isActive: false,
-    trustedContactName: 'Mom',
-    trustedContactPhone: '+91 98220 12345',
+    trustedContactName: '',
+    trustedContactPhone: '',
     coordinates: null,
     accuracyMeters: null,
     startedAt: 0,
@@ -59,11 +68,20 @@ class LocationShareService {
   }
 
   /**
-   * Starts GPS location sharing after explicit user consent
+   * Starts a local GPS tracking session after explicit user consent.
+   * Requires a saved guardian with a real (non-placeholder) phone number.
+   * Note: does not send any SMS or notification to the contact automatically.
    */
-  public async startSharing(contactName = 'Mom', contactPhone = '+91 98220 12345'): Promise<LocationShareSession> {
+  public async startSharing(contactName: string, contactPhone: string): Promise<LocationShareSession> {
     if (this.session.isActive) {
       return this.getSession();
+    }
+
+    if (!contactName?.trim() || !isValidGuardianPhone(contactPhone)) {
+      const msg = 'Add a trusted guardian with a valid phone number before starting location sharing.';
+      this.session.error = msg;
+      this.notify();
+      throw new Error(msg);
     }
 
     if (!navigator.geolocation) {

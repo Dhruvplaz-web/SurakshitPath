@@ -4,9 +4,9 @@
  * Life-safety emergency cockpit designed for immediate high-stress activation:
  * - 1-Tap National Emergency (112) & Damini Squad (1091) Dialing
  * - Web Audio Acoustic Deterrent Siren & Visual Strobe
- * - Automated Telematics Dispatch to 3 Trusted Guardians
+ * - Prefilled SMS & WhatsApp drafts with current coordinates for Trusted Guardians
  * - Nearest Verified Pune Police Stations with landline contacts
- * - Silent Duress PIN fallback (9999)
+ * - Note: No SMS, GPS, or police alert is sent automatically by this web app.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -23,7 +23,7 @@ import {
   VolumeX,
   Radio,
   Send,
-  CheckCircle2,
+  AlertTriangle,
   MapPin,
   Flashlight,
   Zap,
@@ -38,6 +38,31 @@ interface Props {
   crossTrackDistanceMeters?: number;
 }
 
+const isPlaceholderPhone = (rawPhone?: string | null): boolean => {
+  if (!rawPhone) return true;
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 10) return true;
+  const last10 = digits.slice(-10);
+  return last10 === '9800000000' || /^0+$/.test(last10);
+};
+
+const formatIndianPhone = (rawPhone: string): string => {
+  const digits = rawPhone.replace(/\D/g, '');
+  return digits.slice(-10);
+};
+
+const buildSmsUrl = (phoneDigits10: string | null, body: string): string => {
+  const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const sep = isIos ? '&' : '?';
+  const recipient = phoneDigits10 ? `+91${phoneDigits10}` : '';
+  return `sms:${recipient}${sep}body=${encodeURIComponent(body)}`;
+};
+
+const buildWhatsAppUrl = (phoneDigits10: string | null, body: string): string => {
+  const recipient = phoneDigits10 ? `91${phoneDigits10}` : '';
+  return `https://wa.me/${recipient}?text=${encodeURIComponent(body)}`;
+};
+
 export const EmergencySosModal: React.FC<Props> = ({
   isOpen,
   onClose,
@@ -51,22 +76,27 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [isTorchSupported, setIsTorchSupported] = useState(false);
   const [strobePulseState, setStrobePulseState] = useState(false);
   const [isFullscreenStrobe, setIsFullscreenStrobe] = useState(false);
-  const [sosDispatched, setSosDispatched] = useState(false);
+  const [sosChannel, setSosChannel] = useState<'sms' | 'whatsapp'>('sms');
+  const [draftOpenedNotice, setDraftOpenedNotice] = useState<{
+    channel: 'sms' | 'whatsapp';
+    targetLabel: string | null;
+    missingGuardian: boolean;
+  } | null>(null);
   const [duressPin, setDuressPin] = useState('');
-  const [duressState, setDuressState] = useState<'idle' | 'triggered'>('idle');
+  const [duressState, setDuressState] = useState<'idle' | 'triggered' | 'invalid'>('idle');
 
     // Subscribe to strobe 8Hz pulses for real-time visual feedback
   useEffect(() => {
     const unsubscribe = strobeService.subscribe((isHigh, isTorch) => {
       setStrobePulseState(isHigh);
-      setIsTorchSupported(isTorch);
+      setIsTorchSupported(torch => (torch !== isTorch ? isTorch : torch));
     });
     return () => {
       unsubscribe();
     };
   }, []);
 
-  // Stop siren and hardware strobe when modal closes
+  // Stop siren/strobe and clear transient notices when modal closes
   useEffect(() => {
     if (!isOpen) {
       if (isSirenActive) {
@@ -78,6 +108,9 @@ export const EmergencySosModal: React.FC<Props> = ({
         setIsStrobeActive(false);
       }
       setIsFullscreenStrobe(false);
+      setDraftOpenedNotice(null);
+      setDuressPin('');
+      setDuressState('idle');
     }
   }, [isOpen]);
 
@@ -140,24 +173,57 @@ export const EmergencySosModal: React.FC<Props> = ({
     }
   };
 
-  const handleDispatchSos = () => {
-    setSosDispatched(true);
-    // Broadcast message via Web BroadcastChannel for any paired Guardian tab
+  const guardians = user?.trustedGuardians || [];
+  const primaryGuardian = (guardians && guardians.length > 0) ? guardians[0] : null;
+  const primaryHasValidPhone = primaryGuardian ? !isPlaceholderPhone(primaryGuardian.phone) : false;
+  const primaryPhone10 = primaryGuardian && primaryHasValidPhone ? formatIndianPhone(primaryGuardian.phone) : null;
+  const primaryGuardianTelUrl = primaryPhone10 ? `tel:+91${primaryPhone10}` : 'tel:112';
+
+  const sosMessageBody =
+    `SURAKSHITPATH SOS ALERT\n` +
+    `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
+    `Route: ${activeRouteName}\n` +
+    `Coordinates: ${currentPosition[0].toFixed(5)}, ${currentPosition[1].toFixed(5)}\n` +
+    `Google Maps: https://www.google.com/maps?q=${currentPosition[0]},${currentPosition[1]}\n` +
+    `I need immediate assistance. Please call me or dial 112.`;
+
+  const primaryGuardianSmsUrl = buildSmsUrl(primaryPhone10, sosMessageBody);
+  const primaryGuardianWaUrl = buildWhatsAppUrl(primaryPhone10, sosMessageBody);
+
+  const openSosDraft = (channel: 'sms' | 'whatsapp', targetPhone10: string | null = primaryPhone10, targetName?: string) => {
+    const body = sosMessageBody;
+    if (channel === 'whatsapp') {
+      const url = buildWhatsAppUrl(targetPhone10, body);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      const url = buildSmsUrl(targetPhone10, body);
+      window.location.href = url;
+    }
+
+    setDraftOpenedNotice({
+      channel,
+      targetLabel: targetName || (primaryGuardian && primaryHasValidPhone ? primaryGuardian.name : null),
+      missingGuardian: !targetPhone10
+    });
+
+    // Notify any paired local browser tab only (does NOT send SMS, email, or police alerts)
     try {
-      const channel = new BroadcastChannel('surakshit_emergency_stream');
-      channel.postMessage({
+      const channelLocal = new BroadcastChannel('surakshit_emergency_stream');
+      channelLocal.postMessage({
         type: 'EMERGENCY_SOS_PACKET',
         payload: {
           timestamp: Date.now(),
           coordinates: currentPosition,
           commuterName: user?.displayName || 'Citizen Commuter',
+          commuterPhone: user?.phoneNumber || null,
           routeName: activeRouteName,
           deviationMeters: crossTrackDistanceMeters,
-          guardiansCount: user?.trustedGuardians?.length || 0
+          guardiansCount: guardians.length
         }
       });
+      channelLocal.close();
     } catch {
-      // ignore
+      // BroadcastChannel unavailable
     }
   };
 
@@ -165,9 +231,31 @@ export const EmergencySosModal: React.FC<Props> = ({
     e.preventDefault();
     if (duressPin === '9999') {
       setDuressState('triggered');
-      handleDispatchSos();
+      setDuressPin('');
+      // Local paired-tab notice only; never sends SMS or alerts police
+      try {
+        const channelLocal = new BroadcastChannel('surakshit_emergency_stream');
+        channelLocal.postMessage({
+          type: 'EMERGENCY_SOS_PACKET',
+          payload: {
+            timestamp: Date.now(),
+            coordinates: currentPosition,
+            commuterName: user?.displayName || 'Citizen Commuter',
+            commuterPhone: user?.phoneNumber || null,
+            routeName: activeRouteName,
+            deviationMeters: crossTrackDistanceMeters,
+            guardiansCount: guardians.length,
+            isSilentDuress: true,
+            reason: 'Local duress PIN entered (no SMS or police alert sent)'
+          }
+        });
+        channelLocal.close();
+      } catch {
+        // ignore
+      }
     } else {
       setDuressPin('');
+      setDuressState('invalid');
     }
   };
 
@@ -186,14 +274,6 @@ export const EmergencySosModal: React.FC<Props> = ({
     })
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, 3);
-
-  const guardians = user?.trustedGuardians || [];
-  const primaryGuardian = (guardians && guardians.length > 0) ? guardians[0] : null;
-  const cleanPrimaryPhone = primaryGuardian ? primaryGuardian.phone.replace(/\D/g, '') : '';
-  const primaryGuardianTelUrl = cleanPrimaryPhone.length >= 10 ? `tel:+91${cleanPrimaryPhone.slice(-10)}` : 'tel:112';
-  const primaryGuardianWaUrl = cleanPrimaryPhone.length >= 10 
-    ? `https://wa.me/91${cleanPrimaryPhone.slice(-10)}?text=`
-    : 'https://wa.me/?text=';
 
   return (
     <>
@@ -287,11 +367,11 @@ export const EmergencySosModal: React.FC<Props> = ({
                     borderRadius: '9999px'
                   }}
                 >
-                  LIVE DISPATCH
+                  LIVE SOS TOOLS
                 </span>
               </h2>
               <p style={{ fontSize: '11px', color: '#fca5a5', margin: '2px 0 0 0' }}>
-                Instant police line & guardian telemetry broadcast active.
+                Nothing is sent automatically. Call 112/1091 or press Send in your SMS/WhatsApp app.
               </p>
             </div>
           </div>
@@ -322,8 +402,8 @@ export const EmergencySosModal: React.FC<Props> = ({
 
         {/* Scrollable Body */}
         <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Primary Guardian Direct Call & WhatsApp Dispatch (Mobile & Laptop Ready) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+          {/* Primary Guardian Direct Call & Prefilled Message Links (Mobile & Laptop Ready) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px' }}>
             <a
               href={primaryGuardianTelUrl}
               style={{
@@ -343,24 +423,53 @@ export const EmergencySosModal: React.FC<Props> = ({
                 transition: 'transform 0.1s ease',
                 cursor: 'pointer'
               }}
-              title={`Place Direct Call to ${primaryGuardian ? primaryGuardian.name : "National Police (112)"}`}
+              title={primaryHasValidPhone && primaryGuardian ? `Place direct call to ${primaryGuardian.name}` : 'No guardian saved — dials National Emergency (112)'}
             >
               <PhoneCall size={16} color="var(--safe-emerald, #10b981)" />
-              <span>Call Guardian</span>
+              <span>{primaryHasValidPhone ? 'Call Guardian' : 'Call 112'}</span>
             </a>
 
             <a
-              href={primaryGuardianWaUrl + encodeURIComponent(
-                `🚨 *SURAKSHITPATH CRITICAL SOS ALERT*\n` +
-                `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
-                `Route: ${activeRouteName}\n` +
-                `GPS Coordinates: ${currentPosition[0].toFixed(5)}, ${currentPosition[1].toFixed(5)}\n` +
-                `Google Maps: https://www.google.com/maps?q=${currentPosition[0]},${currentPosition[1]}\n` +
-                `Zero-Install Live Tracking: ${typeof window !== 'undefined' ? window.location.origin : ''}/?mode=track&role=guardian\n` +
-                `Immediate assistance needed! Tap to initiate voice call.`
-              )}
+              href={primaryGuardianSmsUrl}
+              onClick={() =>
+                setDraftOpenedNotice({
+                  channel: 'sms',
+                  targetLabel: primaryHasValidPhone && primaryGuardian ? primaryGuardian.name : null,
+                  missingGuardian: !primaryHasValidPhone
+                })
+              }
+              style={{
+                textDecoration: 'none',
+                backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                border: '1.5px solid #3b82f6',
+                color: '#fff',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                fontWeight: 900,
+                fontSize: '12px',
+                cursor: 'pointer'
+              }}
+              title="Open prefilled SMS draft with location link (you must press Send)"
+            >
+              <Send size={15} color="#60a5fa" />
+              <span>SMS Draft</span>
+            </a>
+
+            <a
+              href={primaryGuardianWaUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                setDraftOpenedNotice({
+                  channel: 'whatsapp',
+                  targetLabel: primaryHasValidPhone && primaryGuardian ? primaryGuardian.name : null,
+                  missingGuardian: !primaryHasValidPhone
+                })
+              }
               style={{
                 textDecoration: 'none',
                 backgroundColor: 'rgba(37, 211, 102, 0.14)',
@@ -378,10 +487,10 @@ export const EmergencySosModal: React.FC<Props> = ({
                 transition: 'transform 0.1s ease',
                 cursor: 'pointer'
               }}
-              title="Open WhatsApp Distress Channel with Live GPS & Voice Call"
+              title="Open prefilled WhatsApp draft with location link (you must press Send)"
             >
               <MessageSquare size={16} color="#25d366" />
-              <span>WhatsApp SOS</span>
+              <span>WhatsApp Draft</span>
             </a>
           </div>
 
@@ -598,8 +707,8 @@ export const EmergencySosModal: React.FC<Props> = ({
                 <MapPin size={12} color="var(--accent-amber, #f59e0b)" />
                 <span>CURRENT TELEMETRY BEACON</span>
               </div>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--safe-emerald, #10b981)' }}>
-                GPS ±4m Accuracy
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary, #cbd5e1)' }}>
+                Session coordinates
               </span>
             </div>
 
@@ -617,7 +726,7 @@ export const EmergencySosModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Broadcast to Guardians Section */}
+          {/* Message Trusted Guardians Section */}
           <div
             style={{
               backgroundColor: 'rgba(16, 185, 129, 0.06)',
@@ -629,28 +738,86 @@ export const EmergencySosModal: React.FC<Props> = ({
               gap: '10px'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
               <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--safe-emerald, #10b981)' }}>
-                TRUSTED GUARDIANS BROADCAST ({guardians.length})
+                MESSAGE TRUSTED GUARDIAN ({guardians.length})
               </div>
-              {sosDispatched && (
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--safe-emerald, #10b981)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <CheckCircle2 size={13} />
-                  <span>SMS & GPS Dispatched</span>
-                </span>
-              )}
+              <div style={{ display: 'flex', gap: '4px', backgroundColor: 'rgba(0,0,0,0.25)', padding: '2px', borderRadius: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSosChannel('sms')}
+                  style={{
+                    padding: '3px 8px',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    backgroundColor: sosChannel === 'sms' ? '#3b82f6' : 'transparent',
+                    color: sosChannel === 'sms' ? '#fff' : 'var(--text-muted)'
+                  }}
+                >
+                  SMS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSosChannel('whatsapp')}
+                  style={{
+                    padding: '3px 8px',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    backgroundColor: sosChannel === 'whatsapp' ? '#25d366' : 'transparent',
+                    color: sosChannel === 'whatsapp' ? '#000' : 'var(--text-muted)'
+                  }}
+                >
+                  WhatsApp
+                </button>
+              </div>
             </div>
+
+            {draftOpenedNotice && (
+              <div
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fde68a',
+                  fontSize: '11px',
+                  lineHeight: 1.45,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '8px'
+                }}
+              >
+                <AlertTriangle size={14} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>
+                  {draftOpenedNotice.missingGuardian ? (
+                    <>
+                      <strong>Nothing sent yet.</strong> No saved guardian phone number was found, so a blank {draftOpenedNotice.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} draft was opened. Choose a contact and <strong>press Send</strong> — or <strong>call 112</strong> directly.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Nothing sent yet.</strong> A prefilled {draftOpenedNotice.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} draft opened{draftOpenedNotice.targetLabel ? ` for ${draftOpenedNotice.targetLabel}` : ''}. You must <strong>press Send</strong> in your messaging app to alert them. For police, <strong>call 112</strong> directly.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
 
             {guardians.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {guardians.map((g) => {
                   const cleanName = g.name.replace(/\s*\(.*?\)\s*/g, '').trim() || g.name;
                   const cleanRelation = g.relationship.replace(/\s+Guardian/i, '').trim() || g.relationship;
-                  const cleanPhone = g.phone.replace(/\D/g, '');
-                  const telUrl = `tel:${cleanPhone.startsWith('91') ? '+' : '+91'}${cleanPhone.slice(-10)}`;
-                  const waUrl = `https://wa.me/${cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone.slice(-10)}`}?text=${encodeURIComponent(
-                    `🚨 *SURAKSHITPATH SOS ALERT*\nI need immediate assistance along my route (${activeRouteName}). Location: https://www.google.com/maps?q=${currentPosition[0]},${currentPosition[1]}`
-                  )}`;
+                  const isPlaceholder = isPlaceholderPhone(g.phone);
+                  const phone10 = isPlaceholder ? null : formatIndianPhone(g.phone);
+                  const telUrl = phone10 ? `tel:+91${phone10}` : 'tel:112';
+                  const smsUrl = buildSmsUrl(phone10, sosMessageBody);
+                  const waUrl = buildWhatsAppUrl(phone10, sosMessageBody);
 
                   return (
                     <div
@@ -664,7 +831,8 @@ export const EmergencySosModal: React.FC<Props> = ({
                         padding: '8px 12px',
                         backgroundColor: 'rgba(255, 255, 255, 0.03)',
                         borderRadius: '8px',
-                        border: '1px solid rgba(255, 255, 255, 0.06)'
+                        border: '1px solid rgba(255, 255, 255, 0.06)',
+                        gap: '8px'
                       }}
                     >
                       <div style={{ minWidth: 0 }}>
@@ -672,7 +840,9 @@ export const EmergencySosModal: React.FC<Props> = ({
                           <span style={{ fontWeight: 800, color: 'var(--text-primary)' }}>{cleanName}</span>
                           <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--accent-amber, #f59e0b)', backgroundColor: 'rgba(245, 158, 11, 0.12)', padding: '1px 5px', borderRadius: '4px', textTransform: 'uppercase' }}>{cleanRelation}</span>
                         </div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap' }}>{g.phone}</div>
+                        <div style={{ fontSize: '10px', color: isPlaceholder ? '#fbbf24' : 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                          {isPlaceholder ? 'Placeholder number — update in Trusted Guardians' : g.phone}
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -691,16 +861,51 @@ export const EmergencySosModal: React.FC<Props> = ({
                             alignItems: 'center',
                             gap: '4px'
                           }}
-                          title={`Call ${cleanName} directly`}
+                          title={phone10 ? `Call ${cleanName} directly` : 'No valid number — dials 112'}
                         >
                           <Phone size={11} />
                           <span>Call</span>
                         </a>
 
                         <a
+                          href={smsUrl}
+                          onClick={() =>
+                            setDraftOpenedNotice({
+                              channel: 'sms',
+                              targetLabel: phone10 ? cleanName : null,
+                              missingGuardian: !phone10
+                            })
+                          }
+                          style={{
+                            padding: '4px 8px',
+                            backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                            color: '#60a5fa',
+                            border: '1px solid #3b82f6',
+                            borderRadius: '5px',
+                            textDecoration: 'none',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                          title={`Open prefilled SMS draft for ${cleanName} (press Send in SMS app)`}
+                        >
+                          <Send size={10} />
+                          <span>SMS</span>
+                        </a>
+
+                        <a
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            setDraftOpenedNotice({
+                              channel: 'whatsapp',
+                              targetLabel: phone10 ? cleanName : null,
+                              missingGuardian: !phone10
+                            })
+                          }
                           style={{
                             padding: '4px 8px',
                             backgroundColor: 'rgba(37, 211, 102, 0.2)',
@@ -714,7 +919,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                             alignItems: 'center',
                             gap: '4px'
                           }}
-                          title={`Send WhatsApp SOS to ${cleanName}`}
+                          title={`Open prefilled WhatsApp draft for ${cleanName} (press Send in WhatsApp)`}
                         >
                           <MessageSquare size={11} />
                           <span>Chat</span>
@@ -726,42 +931,38 @@ export const EmergencySosModal: React.FC<Props> = ({
               </div>
             ) : (
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                No guardians linked yet. Broadcast will still alert Pune Police Control.
+                No guardians saved yet. Add a guardian in Trusted Guardians, or call 112 directly — no automatic police alert is sent.
               </div>
             )}
 
             <button
               type="button"
-              onClick={handleDispatchSos}
-              disabled={sosDispatched}
+              onClick={() => openSosDraft(sosChannel)}
               style={{
                 width: '100%',
-                padding: '10px 14px',
-                backgroundColor: sosDispatched ? 'rgba(16, 185, 129, 0.2)' : 'var(--safe-emerald, #10b981)',
+                padding: '11px 14px',
+                backgroundColor: sosChannel === 'whatsapp' ? '#16a34a' : '#2563eb',
                 border: 'none',
                 borderRadius: '8px',
                 color: '#fff',
                 fontSize: '12px',
                 fontWeight: 800,
-                cursor: sosDispatched ? 'default' : 'pointer',
+                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px'
               }}
             >
-              {sosDispatched ? (
-                <>
-                  <CheckCircle2 size={14} />
-                  <span>Alert Dispatched ✓</span>
-                </>
-              ) : (
-                <>
-                  <Send size={14} />
-                  <span>Dispatch to Circle</span>
-                </>
-              )}
+              {sosChannel === 'whatsapp' ? <MessageSquare size={14} /> : <Send size={14} />}
+              <span>
+                Open Prefilled {sosChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} SOS
+                {primaryHasValidPhone && primaryGuardian ? ` to ${primaryGuardian.name.replace(/\s*\(.*?\)\s*/g, '').trim()}` : ''}
+              </span>
             </button>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.35 }}>
+              Opens your messaging app with your location link prefilled. You must press <strong>Send</strong> yourself — nothing is sent automatically to guardians or police.
+            </div>
           </div>
 
           {/* Nearest Police Stations Directory */}
@@ -820,7 +1021,7 @@ export const EmergencySosModal: React.FC<Props> = ({
             ))}
           </div>
 
-          {/* Deceptive Silent Duress PIN Form */}
+          {/* Local Safety PIN Form (no automatic police or SMS alert) */}
           <div
             style={{
               paddingTop: '12px',
@@ -832,25 +1033,25 @@ export const EmergencySosModal: React.FC<Props> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Under Coercion? Silent Duress PIN:
-              </span>
-              <span className="mono-num" style={{ fontSize: '10px', color: 'var(--danger-crimson)', fontWeight: 800 }}>
-                PIN: 9999
+                Safety Check PIN:
               </span>
             </div>
 
             {duressState === 'triggered' ? (
-              <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', padding: '6px 10px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '6px' }}>
-                Deceptive dismissal active. Silent priority telemetry dispatch sent to Police Control.
+              <div style={{ fontSize: '11px', color: '#fde68a', padding: '8px 10px', backgroundColor: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '6px', lineHeight: 1.45 }}>
+                PIN recorded locally in this browser only — no SMS, GPS, or police alert was sent. If you are unsafe, call <strong>112</strong> or send a message to a guardian above.
               </div>
             ) : (
               <form onSubmit={handleDuressSubmit} style={{ display: 'flex', gap: '8px' }}>
                 <input
                   type="password"
                   maxLength={4}
-                  placeholder="Enter Duress PIN (9999)"
+                  placeholder="Enter PIN"
                   value={duressPin}
-                  onChange={(e) => setDuressPin(e.target.value)}
+                  onChange={(e) => {
+                    setDuressPin(e.target.value);
+                    if (duressState === 'invalid') setDuressState('idle');
+                  }}
                   style={{
                     flex: 1,
                     backgroundColor: 'rgba(255, 255, 255, 0.04)',
@@ -877,9 +1078,14 @@ export const EmergencySosModal: React.FC<Props> = ({
                     cursor: 'pointer'
                   }}
                 >
-                  Silent Dismiss
+                  Confirm
                 </button>
               </form>
+            )}
+            {duressState === 'invalid' && (
+              <div style={{ fontSize: '10px', color: '#fca5a5' }}>
+                PIN not recognized. No alert was sent.
+              </div>
             )}
           </div>
         </div>

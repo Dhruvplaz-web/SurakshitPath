@@ -23,10 +23,10 @@ export const RouteShareModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const shareText = `🛡️ SurakshitPath Live Night Route:
+  const shareText = `SurakshitPath Planned Night Route:
 Traveling from ${origin.name} to ${destination.name} via ${activeRoute.name}.
 Safety Score: ${activeRoute.safetyScore}/100 | Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%
-Live Corridor Link: ${currentUrl}`;
+Route Link: ${currentUrl}`;
 
   const handleCopyLink = () => {
     if (navigator.clipboard) {
@@ -129,8 +129,8 @@ Live Corridor Link: ${currentUrl}`;
             color: 'var(--text-muted)'
           }}>
             <span>Illumination: {Math.round(activeRoute.factors.lighting * 100)}%</span>
-            <span>Havens En Route: {activeRoute.segments.length > 3 ? '4' : '2'} Verified</span>
-            <span>Live Watchdog: Active</span>
+            <span>Havens En Route: {activeRoute.segments.length > 3 ? '4' : '2'} Listed</span>
+            <span>Sharing: Manual only</span>
           </div>
         </div>
 
@@ -152,7 +152,7 @@ Live Corridor Link: ${currentUrl}`;
               borderRadius: '8px'
             }}
           >
-            <MessageSquare size={16} /> Share via WhatsApp
+            <MessageSquare size={16} /> Open WhatsApp Draft
           </button>
 
           <button
@@ -171,8 +171,11 @@ Live Corridor Link: ${currentUrl}`;
             }}
           >
             {copied ? <Check size={16} color="var(--safe-emerald)" /> : <Copy size={16} />}
-            <span>{copied ? 'Live Link Copied!' : 'Copy Live Tracking Link'}</span>
+            <span>{copied ? 'Route Link Copied!' : 'Copy Route Link'}</span>
           </button>
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.35 }}>
+            Opens WhatsApp with a prefilled route link — press <strong>Send</strong> yourself to share. Nothing is sent or tracked automatically.
+          </div>
         </div>
       </div>
     </div>

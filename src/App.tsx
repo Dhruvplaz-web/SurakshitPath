@@ -912,20 +912,20 @@ export const App: React.FC = () => {
 
                     if (newStatus === 'investigating') {
                       setCivicToast({
-                        title: '🚧 Municipal Dispatch Order Initiated',
-                        detail: `PMC Work Order dispatched to ${rep?.landmarkName || 'reported location'}. Repair crew mobilized.`,
+                        title: 'Marked as In Review',
+                        detail: `Report for ${rep?.landmarkName || 'reported location'} marked as in review locally — no municipal work order was sent.`,
                         points: 4,
                         timestamp: Date.now()
                       });
-                      audioGuidance.speakSafetyCue('Municipal repair crew mobilized for citizen report.');
+                      audioGuidance.speakSafetyCue('Report marked as in review locally.');
                     } else if (newStatus === 'resolved') {
                       setCivicToast({
-                        title: '🎉 Closed-Loop Civic Resolution',
-                        detail: `Municipal electrical team repaired lighting at ${rep?.landmarkName || 'reported dark spot'}. Arterial illumination restored (+10 pts Safety Confidence)!`,
+                        title: 'Marked as Resolved Locally',
+                        detail: `Report for ${rep?.landmarkName || 'reported dark spot'} marked as resolved in this session.`,
                         points: 10,
                         timestamp: Date.now()
                       });
-                      audioGuidance.speakSafetyCue('Civic resolution complete. Lighting restored along corridor.');
+                      audioGuidance.speakSafetyCue('Report marked as resolved locally.');
                       setDynamicEvents(prev => prev.filter(e => !e.title.toLowerCase().includes('blackout')));
                     }
                     setTimeout(() => setCivicToast(null), 7000);

@@ -46,7 +46,9 @@ export function evaluateTelemetryAnomaly(
 }
 
 /**
- * Simulates dispatching an emergency webhook (n8n workflow / WhatsApp / Telegram)
+ * No backend SMS / police dispatch webhook is wired in this build.
+ * Returns an honest status so callers direct the user to call 112 or send
+ * a prefilled SMS/WhatsApp message manually.
  */
 export async function dispatchEmergencyAlert(
   anomalyState: AnomalyCheckState,
@@ -54,30 +56,16 @@ export async function dispatchEmergencyAlert(
   route: RouteOption
 ): Promise<{ success: boolean; dispatchId: string; message: string }> {
   const [lat, lng] = telemetry.currentPosition;
-  const mapsLink = `https://www.google.com/maps?q=${lat},${lng}`;
-  const now = new Date().toLocaleTimeString();
-
-  const payload = {
-    event: 'EMERGENCY_SOS_TRIGGERED',
-    timestamp: now,
-    studentName: 'Dhruv / Commuter (SurakshitPath)',
-    reason: anomalyState.reason === 'deviation' ? 'Critical Route Deviation (>85m off safe corridor)' : 'Prolonged Unexpected Stall (>4 min)',
+  console.warn('[SurakshitPath] Automated alert dispatch is not configured. No SMS or police alert was sent.', {
+    reason: anomalyState.reason,
     coordinates: { lat, lng },
-    mapsLink,
     activeRoute: route.name,
-    crossTrackMeters: telemetry.crossTrackDistanceMeters,
-    recipients: ['+91 98230 XXXXX (Parent / Guardian)', '+91 98900 XXXXX (Emergency Contact)'],
-    policeNotification: 'Alert sent to Pune Police Control (112) with telematics trace'
-  };
-
-  console.log('[SurakshitPath] Emergency Webhook Fired (n8n Payload):', payload);
-
-  // Artificial network round-trip delay
-  await new Promise(resolve => setTimeout(resolve, 400));
+    crossTrackMeters: telemetry.crossTrackDistanceMeters
+  });
 
   return {
-    success: true,
-    dispatchId: `SOS-${Date.now().toString().slice(-6)}`,
-    message: `Emergency SOS dispatched to Trusted Contacts & Pune Police Control with live GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+    success: false,
+    dispatchId: '',
+    message: `No automatic alert was sent. Call 112 directly or message your guardian with your coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)}) and press Send.`
   };
 }

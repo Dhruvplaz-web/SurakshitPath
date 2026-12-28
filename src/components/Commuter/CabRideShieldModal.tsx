@@ -288,7 +288,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
       onStartSimulation();
     }
 
-    // Broadcast to guardians via BroadcastChannel
+    // Post status to any paired guardian tab open in this browser (no external SMS/police alert)
     try {
       const channel = new BroadcastChannel('surakshit_emergency_stream');
       channel.postMessage({
@@ -304,6 +304,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
           timestamp: Date.now()
         }
       });
+      channel.close();
       setBroadcastSent(true);
     } catch {
       // ignore
@@ -917,7 +918,7 @@ Live Guardian Companion: ${tripShareUrl}`;
               {/* Cab Vehicle License Plate Form (Optional logging for security) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  CAB / AUTO LICENSE NUMBER (OPTIONAL FOR GUARDIAN BROADCAST)
+                  CAB / AUTO LICENSE NUMBER (OPTIONAL FOR SHARING)
                 </label>
                 <div style={{ position: 'relative' }}>
                   <input
@@ -1112,10 +1113,14 @@ Live Guardian Companion: ${tripShareUrl}`;
                   </button>
                 </div>
 
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                  WhatsApp opens a prefilled draft — press <strong>Send</strong> yourself to share. Nothing is sent automatically to guardians or police.
+                </div>
+
                 {broadcastSent && (
-                  <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                    <CheckCircle2 size={13} />
-                    <span>Live status broadcast dispatched to trusted emergency channel.</span>
+                  <div style={{ fontSize: '11px', color: '#fde68a', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                    <Info size={13} color="#f59e0b" />
+                    <span>Shared only with any paired guardian tab open in this browser — no SMS or police alert was sent.</span>
                   </div>
                 )}
               </div>

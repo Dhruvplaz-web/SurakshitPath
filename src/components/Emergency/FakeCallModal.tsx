@@ -50,10 +50,15 @@ export const FakeCallModal: React.FC<Props> = ({
 }) => {
   const { user } = useAuth();
   const primaryGuardian = user?.trustedGuardians?.[0];
+  const guardianDigits = primaryGuardian?.phone ? primaryGuardian.phone.replace(/\D/g, '') : '';
+  const hasRealGuardianPhone =
+    guardianDigits.length >= 10 &&
+    guardianDigits.slice(-10) !== '9800000000' &&
+    !/^0+$/.test(guardianDigits.slice(-10));
   const activeCaller: FakeCallerConfig = callerConfig || {
     name: primaryGuardian?.name || 'Mom',
     relation: primaryGuardian?.relationship || 'Mother',
-    phoneNumber: primaryGuardian?.phone || '+91 98220 12345',
+    phoneNumber: hasRealGuardianPhone && primaryGuardian ? primaryGuardian.phone : '+91 XXXXX XXXXX',
     avatarBg: '#059669'
   };
 

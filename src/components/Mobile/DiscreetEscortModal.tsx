@@ -3,7 +3,8 @@ import React, { useState, useRef } from 'react';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSilentSosTriggered: () => void;
+  /** Return true only if an external SOS alert was actually sent. */
+  onSilentSosTriggered: () => boolean | Promise<boolean> | void;
   currentCoordinates?: [number, number];
 }
 
@@ -17,7 +18,7 @@ export const DiscreetEscortModal: React.FC<Props> = ({
   const [previousVal, setPreviousVal] = useState<number | null>(null);
   const [operator, setOperator] = useState<string | null>(null);
   const [waitingForOperand, setWaitingForOperand] = useState(false);
-  const [sosSent, setSosSent] = useState(false);
+  const [sosConfirmedSent, setSosConfirmedSent] = useState(false);
   const clearTapCountRef = useRef(0);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -55,17 +56,22 @@ export const DiscreetEscortModal: React.FC<Props> = ({
     }
   };
 
-  const triggerSilentSos = () => {
+  const triggerSilentSos = async () => {
     if (navigator.vibrate) {
       try {
         navigator.vibrate([100, 50, 100]);
       } catch {}
     }
     if (currentCoordinates) {
-      // Trace coordinates quietly for watchdog telemetry
+      // Trace coordinates quietly for local callback
     }
-    onSilentSosTriggered();
-    setSosSent(true);
+    try {
+      const actuallySent = await onSilentSosTriggered();
+      // Only show a success indicator when the caller explicitly confirms an alert was sent
+      setSosConfirmedSent(actuallySent === true);
+    } catch {
+      setSosConfirmedSent(false);
+    }
     // Keep calculator visible and working so attacker notices nothing
   };
 
@@ -159,19 +165,21 @@ export const DiscreetEscortModal: React.FC<Props> = ({
         justifyContent: 'space-between',
         alignItems: 'center'
       }}>
-        {/* Secret stealth indicator: tiny dot glows green if SOS beacon was dispatched */}
+        {/* Only show indicator if the caller explicitly confirmed an alert was really sent */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <div style={{
-            width: '6px',
-            height: '6px',
-            borderRadius: '50%',
-            backgroundColor: sosSent ? '#10b981' : 'transparent',
-            boxShadow: sosSent ? '0 0 8px #10b981' : 'none'
-          }} />
-          {sosSent && (
-            <span style={{ fontSize: '9px', color: '#10b981', opacity: 0.6, fontWeight: 700 }}>
-              BEACON ARMED
-            </span>
+          {sosConfirmedSent && (
+            <>
+              <div style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                boxShadow: '0 0 8px #10b981'
+              }} />
+              <span style={{ fontSize: '9px', color: '#10b981', opacity: 0.7, fontWeight: 700 }}>
+                ALERT SENT
+              </span>
+            </>
           )}
         </div>
 

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { RouteOption, TelemetryState } from '../../types/routing';
-import { ShieldCheck, BatteryCharging, Wifi, Phone, Navigation, AlertTriangle, ExternalLink, CheckCircle } from 'lucide-react';
+import { ShieldCheck, BatteryCharging, Wifi, Phone, PhoneCall, AlertTriangle, ExternalLink } from 'lucide-react';
 
 interface Props {
   activeRoute: RouteOption;
@@ -8,9 +8,6 @@ interface Props {
 }
 
 export const GuardianCockpit: React.FC<Props> = ({ activeRoute, telemetry }) => {
-  const [callInitiated, setCallInitiated] = useState(false);
-  const [policeForwarded, setPoliceForwarded] = useState(false);
-
   const [lat, lng] = telemetry.currentPosition;
   const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
@@ -153,48 +150,44 @@ export const GuardianCockpit: React.FC<Props> = ({ activeRoute, telemetry }) => 
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <button
-            onClick={() => setCallInitiated(true)}
-            className="btn-civic"
-            style={{
-              padding: '8px 12px',
-              fontSize: '12px',
-              backgroundColor: callInitiated ? 'rgba(16, 185, 129, 0.15)' : 'var(--surface-elevated)',
-              borderColor: callInitiated ? 'var(--safe-emerald)' : 'var(--border-subtle)',
-              color: callInitiated ? 'var(--safe-emerald)' : 'var(--text-primary)'
-            }}
-          >
-            <Phone size={14} />
-            <span>{callInitiated ? 'Calling Commuter (+91 98230 XXXXX)...' : 'Call Commuter Directly'}</span>
-          </button>
-
-          <button
-            onClick={() => setPoliceForwarded(true)}
-            className="btn-civic btn-danger-crimson"
-            style={{ padding: '8px 12px', fontSize: '12px' }}
-          >
-            <Navigation size={14} />
-            <span>{policeForwarded ? 'Telematics Sent to Pune Police (112)' : 'Forward Telematics to Pune Police (112)'}</span>
-          </button>
-        </div>
-
-        {policeForwarded && (
           <div style={{
-            marginTop: '10px',
-            padding: '8px 10px',
-            backgroundColor: 'rgba(16, 185, 129, 0.1)',
-            border: '1px solid var(--safe-emerald)',
-            borderRadius: '6px',
+            padding: '8px 12px',
             fontSize: '11px',
-            color: 'var(--safe-emerald)',
+            backgroundColor: 'var(--surface-elevated)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: '6px',
+            color: 'var(--text-secondary)',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px'
+            gap: '8px',
+            lineHeight: 1.4
           }}>
-            <CheckCircle size={13} />
-            <span>Emergency ticket #PUN-POL-8821 dispatched to nearest patrol car.</span>
+            <Phone size={14} style={{ flexShrink: 0 }} />
+            <span>No commuter phone number is linked in this view. Call them directly from your phone if needed.</span>
           </div>
-        )}
+
+          <a
+            href="tel:112"
+            className="btn-civic btn-danger-crimson"
+            style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 800, textDecoration: 'none', justifyContent: 'center' }}
+          >
+            <PhoneCall size={15} />
+            <span>Call Police (112)</span>
+          </a>
+        </div>
+
+        <div style={{
+          marginTop: '10px',
+          padding: '8px 10px',
+          backgroundColor: 'rgba(245, 158, 11, 0.1)',
+          border: '1px solid rgba(245, 158, 11, 0.35)',
+          borderRadius: '6px',
+          fontSize: '11px',
+          color: '#fde68a',
+          lineHeight: 1.45
+        }}>
+          This app cannot automatically send telematics or file tickets with police. Call <strong>112</strong> directly and share the coordinates shown above ({lat.toFixed(5)}° N, {lng.toFixed(5)}° E).
+        </div>
       </div>
     </div>
   );

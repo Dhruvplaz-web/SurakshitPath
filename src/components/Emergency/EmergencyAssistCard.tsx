@@ -16,7 +16,7 @@ import {
   Users,
   ChevronRight
 } from 'lucide-react';
-import { locationShareService, LocationShareSession } from '../../services/locationShareService';
+import { locationShareService, LocationShareSession, isValidGuardianPhone } from '../../services/locationShareService';
 import { LocationSharingStatus } from './LocationSharingStatus';
 import { useAuth } from '../../context/AuthContext';
 
@@ -41,8 +41,8 @@ export const EmergencyAssistCard: React.FC<Props> = ({
     return () => unsubscribe();
   }, []);
 
-  const guardians = user?.trustedGuardians || [];
-  const primaryContact = guardians.length > 0 ? guardians[0].name : 'Mom';
+  const validGuardians = (user?.trustedGuardians || []).filter((g) => isValidGuardianPhone(g.phone));
+  const primaryContact = validGuardians.length > 0 ? validGuardians[0].name : 'None saved';
 
   return (
     <div
@@ -165,10 +165,10 @@ export const EmergencyAssistCard: React.FC<Props> = ({
           </div>
           <div>
             <div style={{ fontSize: '12px', fontWeight: 800 }}>
-              {session.isActive ? 'Stop Sharing' : 'Share Location'}
+              {session.isActive ? 'Stop Session' : 'Share Location'}
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-              {session.isActive ? 'Turn off GPS link' : 'Send to contact'}
+              {session.isActive ? 'Turn off GPS session' : 'Create link to send'}
             </div>
           </div>
         </button>

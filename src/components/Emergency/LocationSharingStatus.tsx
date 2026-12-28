@@ -84,7 +84,7 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
             <span style={{ position: 'absolute', width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'rgba(52, 211, 153, 0.4)', animation: 'pulse 1.5s infinite' }} />
           </div>
           <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#d1fae5' }}>
-            Live Location Sharing Active
+            GPS Session Active (Manual Share)
           </span>
         </div>
 
@@ -111,9 +111,12 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
         </button>
       </div>
 
-      {/* Shared With Contact Info */}
-      <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '6px', color: '#ffffff' }}>
-        Shared with: <strong style={{ color: '#a7f3d0' }}>{session.trustedContactName}</strong>
+      {/* Selected Contact Info (not sent automatically) */}
+      <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '4px', color: '#ffffff' }}>
+        Selected contact: <strong style={{ color: '#a7f3d0' }}>{session.trustedContactName}</strong>
+      </div>
+      <div style={{ fontSize: '10px', color: '#fde68a', marginBottom: '8px', lineHeight: 1.35 }}>
+        Nothing has been sent to {session.trustedContactName} automatically. Copy the link below and send it yourself.
       </div>
 
       {/* Telemetry Stats: Accuracy & Timestamp */}

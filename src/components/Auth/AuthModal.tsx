@@ -9,7 +9,7 @@
  * Accessible, responsive, 8-point spatial grid, zero AI-sludge design.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
   X,
@@ -39,7 +39,9 @@ export const AuthModal: React.FC = () => {
     isAuthModalOpen,
     closeAuthModal,
     signInGoogle,
-    signInPhone,
+    sendOtpCode,
+    verifyOtpCode,
+    resetPhoneAuth,
     signInGuest,
     signInRole,
     isLoading,
@@ -54,6 +56,8 @@ export const AuthModal: React.FC = () => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [isOtpSent, setIsOtpSent] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const recaptchaRef = useRef<HTMLDivElement>(null);
   
   // Custom email inputs for Admin / Sahayak
   const [adminCustomEmail, setAdminCustomEmail] = useState('');
@@ -61,15 +65,27 @@ export const AuthModal: React.FC = () => {
   
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Sync selectedRole with existing user role when opened
+  // Sync selectedRole with existing user role when opened & clean up reCAPTCHA when closed
   useEffect(() => {
     if (isAuthModalOpen) {
       if (user?.role) {
         setSelectedRole(user.role);
       }
       setErrorMsg(null);
+    } else {
+      resetPhoneAuth();
+      setIsOtpSent(false);
+      setOtpCode('');
+      setIsSendingOtp(false);
     }
   }, [isAuthModalOpen, user?.role]);
+
+  // Clean up reCAPTCHA on unmount
+  useEffect(() => {
+    return () => {
+      resetPhoneAuth();
+    };
+  }, []);
 
   // Close on Escape key
   useEffect(() => {
@@ -93,20 +109,42 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     const clean = phoneNumber.replace(/\D/g, '');
     if (clean.length < 10) {
       setErrorMsg('Please enter a valid 10-digit Indian mobile number.');
       return;
     }
+    if (!recaptchaRef.current) {
+      setErrorMsg('reCAPTCHA container is not ready. Please try again.');
+      return;
+    }
     setErrorMsg(null);
-    setIsOtpSent(true);
+    setIsSendingOtp(true);
+    try {
+      await sendOtpCode(phoneNumber, recaptchaRef.current);
+      setIsOtpSent(true);
+    } catch (err: any) {
+      setIsOtpSent(false);
+      setErrorMsg(err.message || 'Could not send OTP. Please try again or continue as Guest.');
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleChangePhoneNumber = () => {
+    resetPhoneAuth();
+    setIsOtpSent(false);
+    setOtpCode('');
+    setErrorMsg(null);
   };
 
   const handleVerifyOtp = async () => {
     setErrorMsg(null);
     try {
-      await signInPhone(phoneNumber, otpCode);
+      await verifyOtpCode(otpCode);
+      setIsOtpSent(false);
+      setOtpCode('');
     } catch (err: any) {
       setErrorMsg(err.message || 'Invalid verification code. Please try again.');
     }
@@ -910,32 +948,41 @@ export const AuthModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleSendOtp}
-                      disabled={phoneNumber.length < 10 || isLoading}
+                      disabled={phoneNumber.length < 10 || isLoading || isSendingOtp}
                       style={{
                         padding: '9px 14px',
-                        backgroundColor: phoneNumber.length === 10 ? 'var(--accent-amber, #f59e0b)' : 'rgba(255, 255, 255, 0.06)',
-                        color: phoneNumber.length === 10 ? '#000' : 'var(--text-muted, #64748b)',
+                        backgroundColor: phoneNumber.length === 10 && !isSendingOtp ? 'var(--accent-amber, #f59e0b)' : 'rgba(255, 255, 255, 0.06)',
+                        color: phoneNumber.length === 10 && !isSendingOtp ? '#000' : 'var(--text-muted, #64748b)',
                         border: 'none',
                         borderRadius: '8px',
                         fontSize: '12px',
                         fontWeight: 700,
-                        cursor: phoneNumber.length === 10 ? 'pointer' : 'not-allowed',
+                        cursor: phoneNumber.length === 10 && !isSendingOtp ? 'pointer' : 'not-allowed',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '4px'
                       }}
                     >
-                      <span>Get OTP</span>
-                      <ArrowRight size={13} />
+                      {isSendingOtp ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" />
+                          <span>Sending...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Get OTP</span>
+                          <ArrowRight size={13} />
+                        </>
+                      )}
                     </button>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)' }}>
-                      <span>Code sent to +91 {phoneNumber}</span>
+                      <span>SMS OTP requested for +91 {phoneNumber}</span>
                       <button
                         type="button"
-                        onClick={() => setIsOtpSent(false)}
+                        onClick={handleChangePhoneNumber}
                         style={{ background: 'transparent', border: 'none', color: 'var(--accent-amber, #f59e0b)', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
                       >
                         Change Number
@@ -946,7 +993,8 @@ export const AuthModal: React.FC = () => {
                       <input
                         type="text"
                         autoFocus
-                        placeholder="Enter 6-digit OTP (e.g. 123456)"
+                        inputMode="numeric"
+                        placeholder="Enter 6-digit OTP"
                         maxLength={6}
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
@@ -989,6 +1037,13 @@ export const AuthModal: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                {/* Firebase Phone Auth reCAPTCHA container (kept mounted while OTP flow is active) */}
+                <div
+                  id="recaptcha-container"
+                  ref={recaptchaRef}
+                  style={{ display: 'flex', justifyContent: 'center', minHeight: isSendingOtp ? '78px' : '0px' }}
+                />
               </div>
 
               {/* Direct Trusted Guardians Setup Shortcut */}
